@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import { CareHome } from '../models/CareHome.js';
 import { JobRole } from '../models/JobRole.js';
@@ -48,17 +49,21 @@ export async function createEmployee(req: Request, res: Response, next: NextFunc
   try {
     const { fullName, email, mobile, password, jobRoleIds, primaryJobRoleId, joiningDate, dateOfBirth, address, loginEnabled, passcode, profilePhoto } =
       req.body;
-    assertPasswordStrength(password);
-    const roles = normalizeEmployeeJobRoles(jobRoleIds, primaryJobRoleId);
-    await assertAssignableJobRoles(roles.jobRoleIds);
-    if (await User.findOne({ $or: [{ email }, { mobile }] })) throw new ConflictError('Email or mobile already exists.');
+    if (password) assertPasswordStrength(password);
+    const roles = normalizeEmployeeJobRoles(jobRoleIds ?? [], primaryJobRoleId, undefined, { allowEmpty: true });
+    if (roles.jobRoleIds.length) await assertAssignableJobRoles(roles.jobRoleIds);
+    // Only match on fields that were provided: `{ mobile: undefined }` would match every user without a mobile.
+    const duplicateFilters: Record<string, string>[] = [{ email }];
+    if (mobile) duplicateFilters.push({ mobile });
+    if (await User.findOne({ $or: duplicateFilters })) throw new ConflictError('Email or mobile already exists.');
 
     const employeeId = await nextEmployeeId();
     const user = await User.create({
       name: fullName,
       email,
-      mobile,
-      passwordHash: await hashSecret(password),
+      mobile: mobile || undefined,
+      // No password given: store a random, unknown secret so password login is impossible until an admin sets one.
+      passwordHash: await hashSecret(password || randomBytes(32).toString('hex')),
       passcodeHash: passcode ? await hashSecret(passcode) : undefined,
       role: ROLES.STAFF,
       status: 'ACTIVE',
@@ -77,23 +82,26 @@ export async function createEmployee(req: Request, res: Response, next: NextFunc
       userId: user._id,
       fullName,
       email,
-      mobile,
+      mobile: mobile || undefined,
       dateOfBirth,
       address,
       profilePhoto: photoPath,
       jobRoleIds: roles.jobRoleIds,
       primaryJobRoleId: roles.primaryJobRoleId,
-      joiningDate,
+      joiningDate: joiningDate || undefined,
       status: 'ACTIVE',
       loginEnabled: loginEnabled !== false,
     });
 
     await auditFromRequest(req.user, 'CREATE_EMPLOYEE', 'Employee', String(employee._id), `Created employee ${employeeId}`, req);
-    await sendEmail({
-      to: email,
-      template: 'welcome',
-      data: { name: fullName, loginUrl: `${env.clientUrl}/login` },
-    });
+    // Only welcome them once they actually have a way to sign in.
+    if (password || passcode) {
+      await sendEmail({
+        to: email,
+        template: 'welcome',
+        data: { name: fullName, loginUrl: `${env.clientUrl}/login` },
+      });
+    }
     res.status(201).json(await employee.populate([...EMPLOYEE_POPULATE]));
   } catch (error) {
     next(error);
@@ -138,10 +146,18 @@ export async function updateEmployee(req: Request, res: Response, next: NextFunc
     if (body.dateOfBirth !== undefined) employee.dateOfBirth = body.dateOfBirth;
     if (body.jobRoleIds || body.primaryJobRoleId) {
       const currentIds = (employee.jobRoleIds ?? []).map((id) => String(id));
-      const roles = normalizeEmployeeJobRoles(body.jobRoleIds ?? currentIds, body.primaryJobRoleId, employee.primaryJobRoleId ? String(employee.primaryJobRoleId) : undefined);
-      await assertAssignableJobRoles(roles.jobRoleIds, { allowExistingInactiveIds: currentIds });
+      const roles = normalizeEmployeeJobRoles(
+        body.jobRoleIds ?? currentIds,
+        body.primaryJobRoleId,
+        employee.primaryJobRoleId ? String(employee.primaryJobRoleId) : undefined,
+        { allowEmpty: true },
+      );
+      if (roles.jobRoleIds.length) {
+        await assertAssignableJobRoles(roles.jobRoleIds, { allowExistingInactiveIds: currentIds });
+      }
       employee.set('jobRoleIds', roles.jobRoleIds);
-      employee.set('primaryJobRoleId', roles.primaryJobRoleId);
+      if (roles.primaryJobRoleId) employee.set('primaryJobRoleId', roles.primaryJobRoleId);
+      else employee.set('primaryJobRoleId', undefined);
     }
     if (body.joiningDate) employee.joiningDate = body.joiningDate;
     if (body.status) {

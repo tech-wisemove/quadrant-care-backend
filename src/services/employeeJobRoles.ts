@@ -32,9 +32,13 @@ export function normalizeEmployeeJobRoles(
   jobRoleIds: string[],
   primaryJobRoleId?: string,
   fallbackPrimary?: string,
-) {
+  options?: { allowEmpty?: boolean },
+): { jobRoleIds: string[]; primaryJobRoleId: string | undefined } {
   const ids = uniqueRoleIds(jobRoleIds);
-  if (!ids.length) throw new AppError('Select at least one job role.');
+  if (!ids.length) {
+    if (options?.allowEmpty) return { jobRoleIds: [], primaryJobRoleId: undefined };
+    throw new AppError('Select at least one job role.');
+  }
   if (primaryJobRoleId) {
     if (!ids.includes(primaryJobRoleId)) {
       throw new AppError('Primary job role must be one of the assigned roles.');

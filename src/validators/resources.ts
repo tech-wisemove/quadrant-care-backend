@@ -1,23 +1,26 @@
 import { z } from 'zod';
 
+/** Treat blank strings as "not provided" for optional fields. */
+const blankToUndefined = (value: unknown) => (typeof value === 'string' && value.trim() === '' ? undefined : value);
+const optionalText = z.preprocess(blankToUndefined, z.string().trim().optional());
+
+// Only full name and email are required; everything else can be filled in later.
 export const createEmployeeSchema = z.object({
-  fullName: z.string().min(2),
-  email: z.string().email(),
-  mobile: z.string().trim().min(1, 'Mobile number is required.'),
-  password: z.string().min(1, 'Password is required.'),
-  dateOfBirth: z.string().optional(),
+  fullName: z.string().trim().min(2, 'Enter the full name.'),
+  email: z.string().trim().email('Enter a valid email address.'),
+  mobile: optionalText,
+  password: optionalText,
+  dateOfBirth: optionalText,
   address: z.string().optional(),
-  jobRoleIds: z.array(z.string().min(1)).min(1, 'Select at least one job role.'),
-  primaryJobRoleId: z.string().min(1).optional(),
-  joiningDate: z.string().min(1),
+  jobRoleIds: z.array(z.string().min(1)).optional(),
+  primaryJobRoleId: optionalText,
+  joiningDate: optionalText,
   loginEnabled: z.boolean().optional(),
-  passcode: z.string().regex(/^\d{5}$/).optional(),
+  passcode: z.preprocess(blankToUndefined, z.string().regex(/^\d{5}$/, 'Passcode must be 5 digits.').optional()),
   profilePhoto: z.string().optional(),
 });
 
-export const updateEmployeeSchema = createEmployeeSchema.partial().omit({ password: true, passcode: true }).extend({
-  password: z.string().min(1, 'Password is required.').optional(),
-  passcode: z.string().regex(/^\d{5}$/).optional(),
+export const updateEmployeeSchema = createEmployeeSchema.partial().extend({
   status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
 });
 

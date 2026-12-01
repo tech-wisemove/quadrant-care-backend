@@ -7,6 +7,17 @@ describe('normalizeEmployeeJobRoles', () => {
     expect(() => normalizeEmployeeJobRoles([])).toThrow(AppError);
   });
 
+  it('allows no roles when allowEmpty is set', () => {
+    expect(normalizeEmployeeJobRoles([], undefined, undefined, { allowEmpty: true })).toEqual({
+      jobRoleIds: [],
+      primaryJobRoleId: undefined,
+    });
+  });
+
+  it('still rejects an unassigned primary when allowEmpty is set', () => {
+    expect(() => normalizeEmployeeJobRoles(['a'], 'b', undefined, { allowEmpty: true })).toThrow(/Primary job role/);
+  });
+
   it('deduplicates and defaults primary to the first role', () => {
     expect(normalizeEmployeeJobRoles(['a', 'b', 'a'])).toEqual({
       jobRoleIds: ['a', 'b'],

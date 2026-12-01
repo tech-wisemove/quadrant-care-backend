@@ -11,18 +11,10 @@ const employeeSchema = new Schema(
     dateOfBirth: { type: Date },
     address: { type: String, trim: true },
     profilePhoto: { type: String },
-    jobRoleIds: {
-      type: [{ type: Schema.Types.ObjectId, ref: 'JobRole' }],
-      required: true,
-      validate: {
-        validator(value: unknown) {
-          return Array.isArray(value) && value.length >= 1;
-        },
-        message: 'Select at least one job role.',
-      },
-    },
-    primaryJobRoleId: { type: Schema.Types.ObjectId, ref: 'JobRole', required: true, index: true },
-    joiningDate: { type: Date, required: true },
+    // Job roles are optional; staff without one cannot log timesheets until a role is assigned.
+    jobRoleIds: { type: [{ type: Schema.Types.ObjectId, ref: 'JobRole' }], default: [] },
+    primaryJobRoleId: { type: Schema.Types.ObjectId, ref: 'JobRole', index: true },
+    joiningDate: { type: Date },
     status: { type: String, enum: Object.values(USER_STATUS), default: USER_STATUS.ACTIVE, index: true },
     loginEnabled: { type: Boolean, default: true },
   },
